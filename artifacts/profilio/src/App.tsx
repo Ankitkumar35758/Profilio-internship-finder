@@ -215,10 +215,15 @@ function CompanyPost({ setCompanyOpportunities, showToast }: { setCompanyOpportu
   const [, setLocation] = useLocation();
   const [role, setRole] = useState(""); const [company, setCompany] = useState(""); const [location, setPostingLocation] = useState(""); const [stipend, setStipend] = useState(""); const [description, setDescription] = useState("");
   const [field, setField] = useState("Web Development"); const [skills, setSkills] = useState<string[]>(fieldSkills["Web Development"].slice(0, 3));
-  const submit = (e: FormEvent) => {
+  const submit = async (e: FormEvent) => {
     e.preventDefault();
     if (!role.trim() || !company.trim() || !location.trim() || !description.trim() || skills.length === 0) { showToast("Add the role, company, field, and at least one required skill"); return; }
-    const item: Opportunity = { id: `company-${Date.now()}`, role: role.trim(), company: company.trim(), location: location.trim(), stipend: stipend.trim() || "Stipend shared during interview", matchScore: 0, field, skills, season: "New opening", description: description.trim() };
+    const item: Opportunity = { id: crypto.randomUUID(), role: role.trim(), company: company.trim(), location: location.trim(), stipend: stipend.trim() || "Stipend shared during interview", matchScore: 0, field, skills, season: "New opening", description: description.trim() };
+    const { data: { session } } = await supabase.auth.getSession();
+    if (!session) { showToast("Please log in with a company account"); setLocation("/signup"); return; }
+    const { error } = await supabase.from("opportunities").insert({ id: item.id, role: item.role, location: item.location, stipend: item.stipend, field: item.field, skills: item.skills, season: item.season, description: item.description });
+    if (error) { showToast(error.message); return; }
+    await supabase.from("profiles").update({ name: item.company }).eq("id", session.user.id);
     setCompanyOpportunities([item]); showToast("Internship published for the right students"); setLocation("/opportunities");
   };
   const availableSkills = fieldSkills[field] || fieldSkills.Other;
@@ -402,8 +407,13 @@ function App() {
       if (error) return;
       setProjects(data.map((row) => ({ id: row.id, title: row.title, description: row.description, tools: row.tools, category: row.category, externalLink: row.external_link, visibility: row.visibility, allowComments: row.allow_comments, thumbnail: row.thumbnail, featured: row.featured, views: 0 })));
     };
+    const loadOpportunities = async () => {
+      const { data, error } = await supabase.from("opportunities").select("*, profiles(name)").order("created_at", { ascending: false });
+      if (error) return;
+      setCompanyOpportunities(data.map((row) => ({ id: row.id, role: row.role, company: row.profiles?.name || "Company", location: row.location, stipend: row.stipend, matchScore: 0, field: row.field, skills: row.skills, season: row.season, description: row.description })));
+    };
     const { data: listener } = supabase.auth.onAuthStateChange((_event, session) => {
-      if (session) window.setTimeout(() => loadProjects(session.user.id), 0);
+      if (session) window.setTimeout(() => { loadProjects(session.user.id); loadOpportunities(); }, 0);
     });
     return () => listener.subscription.unsubscribe();
   }, []);
